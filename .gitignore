@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.asr_cache/
+uploads/
+drafts/
+*.egg-info/
+.env
