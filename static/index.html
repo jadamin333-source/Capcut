@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CapCut Agent</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:      #0a0a0a;
+    --card:    #161616;
+    --border:  #262626;
+    --text:    #e5e5e5;
+    --muted:   #737373;
+    --green:   #22c55e;
+    --green-d: #16a34a;
+    --font:    "SF Mono", "Fira Code", "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; }
+  body { display: flex; flex-direction: column; align-items: center; padding: 48px 16px 80px; gap: 32px; }
+
+  header { text-align: center; }
+  header h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.5px; }
+  header h1 span { color: var(--green); }
+  header p  { color: var(--muted); margin-top: 4px; font-size: 12px; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; width: 100%; max-width: 680px; }
+
+  #dropzone {
+    padding: 48px 24px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    cursor: pointer; transition: border-color .15s;
+    border-radius: 8px;
+    border: 1.5px dashed var(--border);
+  }
+  #dropzone.over { border-color: var(--green); }
+  #dropzone svg  { opacity: .4; }
+  #dropzone p    { color: var(--muted); font-size: 12px; }
+  #dropzone strong { color: var(--text); font-size: 14px; }
+  #file-input { display: none; }
+
+  .settings { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .settings label { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 8px; }
+  .settings input[type=number] {
+    width: 72px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 4px; color: var(--text); font-family: var(--font); font-size: 12px;
+  }
+  .settings input[type=number]:focus { outline: 1px solid var(--green); }
+
+  .btn-row { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
+  button#run-btn {
+    padding: 8px 20px; background: var(--green); color: #000; border: none; border-radius: 5px;
+    font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer; transition: background .15s;
+  }
+  button#run-btn:hover    { background: var(--green-d); }
+  button#run-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  #stepper { padding: 20px; display: none; flex-direction: column; gap: 0; }
+  .step-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .step-item:last-child { border-bottom: none; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border); flex-shrink: 0; margin-top: 5px; transition: background .3s; }
+  .dot.active  { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.done    { background: var(--green); }
+
+  .step-body { flex: 1; }
+  .step-name { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .step-msg  { font-size: 13px; color: var(--text); margin-top: 2px; }
+  .step-meta { font-size: 11px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+  #result { display: none; }
+  .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); }
+  .stat { padding: 16px; border-right: 1px solid var(--border); }
+  .stat:last-child { border-right: none; }
+  .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .stat-value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .stat-value.green { color: var(--green); }
+
+  hr.thin { border: none; border-top: 1px solid var(--border); }
+
+  .draft-path { padding: 12px 20px; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .chip { display: inline-block; padding: 2px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; font-size: 11px; color: var(--text); word-break: break-all; }
+
+  .transcript-box {
+    margin: 0 20px 20px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; max-height: 160px; overflow-y: auto;
+    font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; word-break: break-word;
+  }
+  .section-label { padding: 12px 20px 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+
+  #error-msg { display: none; padding: 12px 20px; color: #f87171; font-size: 12px; border-top: 1px solid #371a1a; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>CapCut <span>Agent</span></h1>
+  <p>한국어 토킹 영상 자동 편집 — 무음·잔말·NG 컷 + 세그먼트 자막</p>
+</header>
+
+<div class="card">
+  <div id="dropzone" onclick="document.getElementById('file-input').click()">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+      <polyline points="17 8 12 3 7 8"/>
+      <line x1="12" y1="3" x2="12" y2="15"/>
+    </svg>
+    <strong id="drop-label">영상 파일을 드래그하거나 클릭해서 선택</strong>
+    <p>MP4 · MOV · AVI · MKV · WebM</p>
+  </div>
+  <input type="file" id="file-input" accept=".mp4,.mov,.avi,.mkv,.webm">
+
+  <div class="settings">
+    <label>무음 감도 (dB)
+      <input type="number" id="noise-db" value="-35" step="1" min="-60" max="-10">
+    </label>
+    <label>최소 무음 길이 (s)
+      <input type="number" id="min-silence" value="0.4" step="0.1" min="0.1" max="3">
+    </label>
+  </div>
+
+  <div class="btn-row">
+    <button id="run-btn" disabled>처리 시작</button>
+  </div>
+
+  <div id="error-msg"></div>
+
+  <div id="stepper">
+    <div class="step-item" id="step-silence">
+      <div class="dot"></div>
+      <div class="step-body">
+        <div class="step-name">1 · Silence</div>
+        <div class="step-msg">대기 중</div>
+        <div class="step-meta"></div>
+      </div>
+    </div>
+    <div class="step-item" id="step-asr">
+      <div class="dot"></div>
+      <div class="step-body">
+        <div class="step-name">2 · ASR (Whisper)</div>
+        <div class="step-msg">대기 중</div>
+        <div class="step-meta"></div>
+      </div>
+    </div>
+    <div class="step-item" id="step-filler">
+      <div class="dot"></div>
+      <div class="step-body">
+        <div class="step-name">3 · Filler · NG</div>
+        <div class="step-msg">대기 중</div>
+        <div class="step-meta"></div>
+      </div>
+    </div>
+    <div class="step-item" id="step-draft">
+      <div class="dot"></div>
+      <div class="step-body">
+        <div class="step-name">4 · Draft 생성</div>
+        <div class="step-msg">대기 중</div>
+        <div class="step-meta"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="result">
+    <hr class="thin">
+    <div class="stats-grid">
+      <div class="stat">
+        <div class="stat-label">원본 길이</div>
+        <div class="stat-value" id="stat-orig">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">컷된 시간</div>
+        <div class="stat-value green" id="stat-cut">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">자막 수</div>
+        <div class="stat-value" id="stat-subs">—</div>
+      </div>
+    </div>
+    <hr class="thin">
+    <div class="draft-path">
+      <span>드래프트 경로</span>
+      <span class="chip" id="draft-path-chip">—</span>
+    </div>
+    <div class="section-label">전체 대본</div>
+    <div class="transcript-box" id="transcript-box"></div>
+  </div>
+</div>
+
+<script>
+const dropzone  = document.getElementById('dropzone');
+const fileInput = document.getElementById('file-input');
+const dropLabel = document.getElementById('drop-label');
+const runBtn    = document.getElementById('run-btn');
+const stepper   = document.getElementById('stepper');
+const resultEl  = document.getElementById('result');
+const errorMsg  = document.getElementById('error-msg');
+
+let selectedFile = null;
+
+dropzone.addEventListener('dragover',  e => { e.preventDefault(); dropzone.classList.add('over'); });
+dropzone.addEventListener('dragleave', ()  => dropzone.classList.remove('over'));
+dropzone.addEventListener('drop', e => {
+  e.preventDefault(); dropzone.classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) setFile(f);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) setFile(fileInput.files[0]); });
+
+function setFile(f) {
+  selectedFile = f;
+  dropLabel.textContent = f.name;
+  runBtn.disabled = false;
+}
+
+function fmtSec(s) {
+  const m = Math.floor(s / 60), sec = (s % 60).toFixed(1);
+  return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
+}
+
+const STEP_ORDER = ['silence', 'asr', 'filler', 'draft'];
+
+function setStep(id, state, msg, meta) {
+  const el     = document.getElementById('step-' + id);
+  const dot    = el.querySelector('.dot');
+  const msgEl  = el.querySelector('.step-msg');
+  const metaEl = el.querySelector('.step-meta');
+  dot.className = 'dot ' + state;
+  if (msg  !== undefined) msgEl.textContent  = msg;
+  if (meta !== undefined) metaEl.textContent = meta;
+}
+
+function markPreviousDone(currentId) {
+  const idx = STEP_ORDER.indexOf(currentId);
+  for (let i = 0; i < idx; i++) {
+    const dot = document.querySelector(`#step-${STEP_ORDER[i]} .dot`);
+    if (dot && !dot.classList.contains('done')) dot.className = 'dot done';
+  }
+}
+
+runBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+
+  errorMsg.style.display = 'none';
+  resultEl.style.display = 'none';
+  stepper.style.display  = 'flex';
+  runBtn.disabled = true;
+  STEP_ORDER.forEach(s => setStep(s, '', '대기 중', ''));
+
+  const fd = new FormData();
+  fd.append('file',          selectedFile);
+  fd.append('noise_db',      document.getElementById('noise-db').value);
+  fd.append('min_silence_s', document.getElementById('min-silence').value);
+
+  let res;
+  try { res = await fetch('/process', { method: 'POST', body: fd }); }
+  catch(e) { showError('서버 연결 실패: ' + e.message); runBtn.disabled = false; return; }
+  if (!res.ok) { showError(await res.text()); runBtn.disabled = false; return; }
+
+  const reader = res.body.getReader();
+  const dec    = new TextDecoder();
+  let   buf    = '';
+  let   evtType = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      if (line.startsWith('event:')) { evtType = line.slice(6).trim(); continue; }
+      if (!line.startsWith('data:'))  { evtType = ''; continue; }
+      let d;
+      try { d = JSON.parse(line.slice(5).trim()); } catch { continue; }
+      onEvent(evtType || 'message', d);
+      evtType = '';
+    }
+  }
+  runBtn.disabled = false;
+});
+
+function onEvent(type, d) {
+  if (type === 'step') {
+    markPreviousDone(d.step);
+    setStep(d.step, 'active', d.msg, '');
+  } else if (type === 'progress') {
+    let meta = '';
+    if (d.step === 'silence') meta = `무음 ${d.silence_count}구간 · 유지 ${d.keep_count}구간 · 원본 ${fmtSec(d.original_dur_s)}`;
+    if (d.step === 'asr')     meta = `세그먼트 ${d.segment_count} · 단어 ${d.word_count}`;
+    if (d.step === 'filler')  meta = `컷 ${d.cut_count}개 · 최종 ${d.final_segs}구간`;
+    setStep(d.step, 'done', '완료', meta);
+  } else if (type === 'done') {
+    STEP_ORDER.forEach(s => {
+      const dot = document.querySelector(`#step-${s} .dot`);
+      if (dot) dot.className = 'dot done';
+    });
+    setStep('draft', 'done', '완료', `세그먼트 ${d.seg_count} · 자막 ${d.subtitle_count}`);
+    showResult(d);
+  } else if (type === 'error') {
+    showError(d.msg || JSON.stringify(d));
+  }
+}
+
+function showResult(d) {
+  document.getElementById('stat-orig').textContent  = fmtSec(d.original_dur_s);
+  document.getElementById('stat-cut').textContent   = fmtSec(d.cut_dur_s);
+  document.getElementById('stat-subs').textContent  = d.subtitle_count;
+  document.getElementById('draft-path-chip').textContent = d.draft_path;
+  document.getElementById('transcript-box').textContent  = d.transcript || '(인식된 텍스트 없음)';
+  resultEl.style.display = 'block';
+}
+
+function showError(msg) {
+  errorMsg.textContent   = '오류: ' + msg;
+  errorMsg.style.display = 'block';
+}
+</script>
+</body>
+</html>
